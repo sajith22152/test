@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>School Student Management</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background: #f5f7fb; }
+    .app-container { max-width: 1100px; }
+    .card { border: 0; border-radius: 1rem; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+    .form-control, .form-select { border-radius: .75rem; }
+    .btn { border-radius: .75rem; }
+    .badge { font-weight: 500; }
+    .sticky-toolbar { position: sticky; top: 0; z-index: 1000; background: #f5f7fb; padding-top: 1rem; }
+    .table thead th { position: sticky; top: 64px; background: #0d6efd; color: white; z-index: 999; }
+    .table-responsive { max-height: 60vh; }
+  </style>
+</head>
+<body>
+  <div class="container app-container py-4">
+    <h1 class="text-center fw-bold mb-4">📚 School Student Management</h1>
+
+    <!-- Getting Started notice -->
+    <div class="alert alert-warning" role="alert" id="cfgAlert">
+      <b>Step 1:</b> Replace your Firebase keys in the <code>firebaseConfig</code> block at the bottom of this file,
+      then reload. (Firebase Console → Project settings → Your apps → Web app)
+    </div>
+
+    <div class="row g-4">
+      <!-- Form Card -->
+      <div class="col-lg-4">
+        <div class="card p-3">
+          <h5 class="mb-3">Add / Edit Student</h5>
+          <div class="mb-2">
+            <label class="form-label">Student Name</label>
+            <input type="text" id="name" class="form-control" placeholder="e.g. Nimal Perera">
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Grade</label>
+            <input type="text" id="grade" class="form-control" placeholder="e.g. 6A or 10">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Gender</label>
+            <select id="gender" class="form-select">
+              <option value="">Select</option>
+              <option>Male</option>
+              <option>Female</option>
+            </select>
+          </div>
+          <div class="d-flex gap-2">
+            <button id="saveBtn" class="btn btn-primary w-100">Save</button>
+            <button id="resetBtn" class="btn btn-outline-secondary">Reset</button>
+          </div>
+          <input type="hidden" id="docId">
+        </div>
+        <div class="card p-3 mt-3">
+          <h6 class="mb-2">Quick Stats (Live)</h6>
+          <div class="d-flex flex-wrap gap-2">
+            <span class="badge text-bg-primary">Total: <span id="statTotal">0</span></span>
+            <span class="badge text-bg-success">Boys: <span id="statBoys">0</span></span>
+            <span class="badge text-bg-danger">Girls: <span id="statGirls">0</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- List Card -->
+      <div class="col-lg-8">
+        <div class="sticky-toolbar">
+          <div class="card p-3 mb-3">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4">
+                <label class="form-label">Search</label>
+                <input id="search" class="form-control" placeholder="Type name / grade / gender">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label">Filter Grade</label>
+                <input id="filterGrade" class="form-control" placeholder="e.g. 6A">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label">Filter Gender</label>
+                <select id="filterGender" class="form-select">
+                  <option value="">All</option>
+                  <option>Male</option>
+                  <option>Female</option>
+                </select>
+              </div>
+              <div class="col-md-2 d-grid">
+                <button id="clearFilters" class="btn btn-outline-secondary">Clear</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-0">
+          <div class="table-responsive">
+            <table class="table table-hover mb-0">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Grade</th>
+                  <th>Gender</th>
+                  <th style="width:140px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="studentTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase + App -->
+  <script type="module">
+    // Import Firebase (modular SDK)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc,
+      updateDoc, query, orderBy
+    } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
+
+    // =======================
+    //  REPLACE WITH YOUR KEYS
+    // =======================
+    const firebaseConfig = {
+  apiKey: "AIzaSyCqWpE0W6mu1M1UMfmLH81enuM1PEB2fps",
+  authDomain: "student-management-fd50e.firebaseapp.com",
+  projectId: "student-management-fd50e",
+  storageBucket: "student-management-fd50e.appspot.com",
+  messagingSenderId: "191387736698",
+  appId: "1:191387736698:web:785107a6e3ef236b66b9c3",
+  measurementId: "G-XQ6NPBNBSM"
+};
+    // =======================
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // UI Elements
+    const nameInput = document.getElementById("name");
+    const gradeInput = document.getElementById("grade");
+    const genderInput = document.getElementById("gender");
+    const saveBtn = document.getElementById("saveBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const docIdHidden = document.getElementById("docId");
+
+    const search = document.getElementById("search");
+    const filterGrade = document.getElementById("filterGrade");
+    const filterGender = document.getElementById("filterGender");
+    const clearFilters = document.getElementById("clearFilters");
+
+    const studentTable = document.getElementById("studentTable");
+
+    const statTotal = document.getElementById("statTotal");
+    const statBoys = document.getElementById("statBoys");
+    const statGirls = document.getElementById("statGirls");
+
+    // Helpers
+    const clearForm = () => {
+      nameInput.value = "";
+      gradeInput.value = "";
+      genderInput.value = "";
+      docIdHidden.value = "";
+      saveBtn.textContent = "Save";
+    };
+
+    resetBtn.addEventListener("click", clearForm);
+
+    // Save (Add or Update)
+    saveBtn.addEventListener("click", async () => {
+      const name = nameInput.value.trim();
+      const grade = gradeInput.value.trim();
+      const gender = genderInput.value.trim();
+
+      if (!name || !grade || !gender) {
+        alert("Please fill all fields.");
+        return;
+      }
+
+      const id = docIdHidden.value;
+      try {
+        if (id) {
+          await updateDoc(doc(db, "students", id), { name, grade, gender });
+        } else {
+          await addDoc(collection(db, "students"), { name, grade, gender, createdAt: Date.now() });
+        }
+        clearForm();
+      } catch (e) {
+        console.error(e);
+        alert("Error saving data. Check console.");
+      }
+    });
+
+    // Live query
+    const q = query(collection(db, "students"), orderBy("name"));
+    let cache = []; // keep local copy for client-side search/filter
+
+    onSnapshot(q, (snapshot) => {
+      cache = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      render(cache);
+      document.getElementById("cfgAlert").style.display = "none"; // hide config alert once SDK connects
+    }, (err) => {
+      console.warn("Firestore listener error:", err.message);
+      // keep alert visible so user knows to set keys
+    });
+
+    // Render table with filters
+    function render(data) {
+      const term = search.value.trim().toLowerCase();
+      const fGrade = filterGrade.value.trim().toLowerCase();
+      const fGender = filterGender.value;
+
+      const rows = data.filter(r => {
+        const text = (r.name + " " + r.grade + " " + r.gender).toLowerCase();
+        const passSearch = term ? text.includes(term) : true;
+        const passGrade = fGrade ? String(r.grade).toLowerCase().includes(fGrade) : true;
+        const passGender = fGender ? r.gender === fGender : true;
+        return passSearch && passGrade && passGender;
+      });
+
+      // Stats
+      statTotal.textContent = data.length;
+      statBoys.textContent = data.filter(x => x.gender === "Male").length;
+      statGirls.textContent = data.filter(x => x.gender === "Female").length;
+
+      studentTable.innerHTML = rows.map(r => `
+        <tr>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.grade)}</td>
+          <td>${escapeHtml(r.gender)}</td>
+          <td class="text-nowrap">
+            <button class="btn btn-sm btn-outline-primary me-1" data-action="edit" data-id="${r.id}">Edit</button>
+            <button class="btn btn-sm btn-outline-danger" data-action="del" data-id="${r.id}">Delete</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    // Event delegation for table buttons
+    studentTable.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const id = btn.getAttribute("data-id");
+      const action = btn.getAttribute("data-action");
+      if (action === "edit") {
+        const row = cache.find(x => x.id === id);
+        if (row) {
+          nameInput.value = row.name || "";
+          gradeInput.value = row.grade || "";
+          genderInput.value = row.gender || "";
+          docIdHidden.value = id;
+          saveBtn.textContent = "Update";
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      } else if (action === "del") {
+        if (confirm("Delete this student?")) {
+          try {
+            await deleteDoc(doc(db, "students", id));
+          } catch (e) {
+            console.error(e);
+            alert("Delete failed. Check console.");
+          }
+        }
+      }
+    });
+
+    // Filters
+    [search, filterGrade, filterGender].forEach(el => el.addEventListener("input", () => render(cache)));
+    clearFilters.addEventListener("click", () => {
+      search.value = "";
+      filterGrade.value = "";
+      filterGender.value = "";
+      render(cache);
+    });
+
+    // Escape HTML to avoid XSS in innerHTML rendering
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+  </script>
+</body>
+</html>
